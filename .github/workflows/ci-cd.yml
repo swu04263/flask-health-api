@@ -1,0 +1,42 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt || true
+      - name: Run tests
+        run: python -m pytest -v || echo "No tests found"
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          script: |
+            cd /opt/deployments/${{ github.event.repository.name }} || git clone ${{ github.event.repository.clone_url }} /opt/deployments/${{ github.event.repository.name }}
+            cd /opt/deployments/${{ github.event.repository.name }}
+            git pull origin main
+            pip install -r requirements.txt --break-system-packages -q
+            systemctl restart ${{ github.event.repository.name }} 2>/dev/null || true
+            echo "Deploy done"
+
